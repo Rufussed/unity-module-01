@@ -377,13 +377,17 @@ public class GameManager : MonoBehaviour
         string message = null;
         switch (scene.name)
         {
-            case "Stage2":
-                message = "Stage 2";
-                stageCompleteMessage = "You Win!";
-                break;
             case "Stage1":
                 message = "Stage 1";
                 nextStageName = "Stage2";
+                break;
+            case "Stage2":
+                message = "Stage 2";
+                nextStageName = "Stage3";
+                break;
+            case "Stage3":
+                message = "Stage 3";
+                stageCompleteMessage = "You Win!";
                 break;
         }
 
