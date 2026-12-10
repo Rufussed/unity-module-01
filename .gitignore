@@ -25,6 +25,8 @@ MemoryCaptures/
 *.pdb
 *.mdb
 *.opendb
+*.pdf
+
 
 # Exported builds & packages
 *.unitypackage
