@@ -6,6 +6,7 @@ public class CameraController : MonoBehaviour
     [SerializeField] private float followSpeed = 5f; //interpolate
     [SerializeField] private float xOffset = 0f;
     [SerializeField] private float yOffset = 0f;
+    [SerializeField] private float zOffset = -20f; //distance from the player (negative = in front)
     [SerializeField] private float minYPosition = 0f;
     [SerializeField] private bool snapOnStart = true;
 
@@ -85,6 +86,7 @@ public class CameraController : MonoBehaviour
         var t = followSpeed * Time.deltaTime;
         position.x = Mathf.Lerp(position.x, desiredX, t);
         position.y = Mathf.Max(minYPosition, Mathf.Lerp(position.y, desiredY, t));
+        position.z = currentTarget.position.z + zOffset;
         transform.position = position;
     }
 
@@ -93,6 +95,7 @@ public class CameraController : MonoBehaviour
         var position = transform.position;
         position.x = currentTarget.position.x + xOffset;
         position.y = Mathf.Max(minYPosition, currentTarget.position.y + yOffset);
+        position.z = currentTarget.position.z + zOffset;
         transform.position = position;
     }
 

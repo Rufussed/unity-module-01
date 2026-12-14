@@ -1,9 +1,14 @@
-﻿//
+//
 //  Outline.cs
 //  QuickOutline
 //
 //  Created by Chris Nolet on 3/30/18.
 //  Copyright © 2018 Chris Nolet. All rights reserved.
+//
+//  Modified 2026 by rlane (42 Berlin, unity-module-01):
+//  - Effects: pulsing width, rainbow colour cycle (pick colours, speed,
+//    intensity for Bloom glow), brightness shimmer, random phase per object
+//  - Skips MeshFilters with no mesh instead of throwing
 //
 
 using System;
@@ -53,6 +58,43 @@ public class Outline : MonoBehaviour {
     public List<Vector3> data;
   }
 
+  [Serializable]
+  private class RainbowColours {
+    public bool red = true;
+    public bool orange = true;
+    public bool yellow = true;
+    public bool green = true;
+    public bool blue = true;
+    public bool indigo = true;
+    public bool violet = true;
+
+    // Index matches RainbowPalette
+    public bool IsOn(int index) {
+      switch (index) {
+        case 0: return red;
+        case 1: return orange;
+        case 2: return yellow;
+        case 3: return green;
+        case 4: return blue;
+        case 5: return indigo;
+        case 6: return violet;
+        default: return false;
+      }
+    }
+  }
+
+  private static readonly Color[] RainbowPalette = {
+    new Color(1f, 0f, 0f),    // red
+    new Color(1f, 0.5f, 0f),  // orange
+    new Color(1f, 1f, 0f),    // yellow
+    new Color(0f, 1f, 0f),    // green
+    new Color(0f, 0.3f, 1f),  // blue
+    new Color(0.3f, 0f, 1f),  // indigo
+    new Color(0.7f, 0f, 1f),  // violet
+  };
+
+  private readonly List<Color> activeColours = new List<Color>(7);
+
   [SerializeField]
   private Mode outlineMode;
 
@@ -61,6 +103,48 @@ public class Outline : MonoBehaviour {
 
   [SerializeField, Range(0f, 10f)]
   private float outlineWidth = 2f;
+
+  [Header("Effects")]
+
+  [SerializeField, Tooltip("Pulse the outline width between Pulse Min Width and Pulse Max Width.")]
+  private bool pulseWidth;
+
+  [SerializeField, Range(0f, 10f)]
+  private float pulseMinWidth = 2f;
+
+  [SerializeField, Range(0f, 10f)]
+  private float pulseMaxWidth = 6f;
+
+  [SerializeField, Min(0f)]
+  private float pulseSpeed = 3f;
+
+  [SerializeField, Tooltip("Cycle the outline through the ticked rainbow colours (replaces Outline Color).")]
+  private bool cycleColour;
+
+  [SerializeField, Tooltip("Tick the colours to include in the cycle.")]
+  private RainbowColours rainbowColours = new RainbowColours();
+
+  [SerializeField, Min(0f), Tooltip("Colours per second.")]
+  private float colourSpeed = 1f;
+
+  [SerializeField, Min(0f), Tooltip("Brightness of the cycled colours. Above 1 glows when Bloom is enabled.")]
+  private float colourIntensity = 1f;
+
+  [SerializeField, Tooltip("Randomly flicker the outline brightness for a shimmer.")]
+  private bool shimmer;
+
+  [SerializeField, Range(0f, 1f)]
+  private float shimmerAmount = 0.4f;
+
+  [SerializeField, Min(0f)]
+  private float shimmerSpeed = 8f;
+
+  [SerializeField, Tooltip("Start each outline's effects at a random point so copies don't animate in sync.")]
+  private bool randomPhase = true;
+
+  private float phase;
+
+  private bool HasEffects => pulseWidth || cycleColour || shimmer;
 
   [Header("Optional")]
 
@@ -94,6 +178,9 @@ public class Outline : MonoBehaviour {
 
     // Retrieve or generate smooth normals
     LoadSmoothNormals();
+
+    // Offset effects per object so copies don't animate in sync
+    phase = randomPhase ? UnityEngine.Random.value * 100f : 0f;
 
     // Apply material properties immediately
     needsUpdate = true;
@@ -130,7 +217,8 @@ public class Outline : MonoBehaviour {
   }
 
   void Update() {
-    if (needsUpdate) {
+    // Effects animate, so they need refreshing every frame.
+    if (needsUpdate || HasEffects) {
       needsUpdate = false;
 
       UpdateMaterialProperties();
@@ -181,6 +269,10 @@ public class Outline : MonoBehaviour {
 
     // Retrieve or generate smooth normals
     foreach (var meshFilter in GetComponentsInChildren<MeshFilter>()) {
+      // Skip mesh filters with no mesh assigned (would throw and disable this component)
+      if (meshFilter.sharedMesh == null) {
+        continue;
+      }
 
       // Skip if smooth normals have already been adopted
       if (!registeredMeshes.Add(meshFilter.sharedMesh)) {
@@ -269,34 +361,89 @@ public class Outline : MonoBehaviour {
     mesh.SetTriangles(mesh.triangles, mesh.subMeshCount - 1);
   }
 
+  // Blends smoothly from each ticked rainbow colour to the next, looping.
+  Color CycleColour() {
+    activeColours.Clear();
+    for (var i = 0; i < RainbowPalette.Length; i++) {
+      if (rainbowColours.IsOn(i)) {
+        activeColours.Add(RainbowPalette[i]);
+      }
+    }
+
+    // Nothing ticked: fall back to the normal outline colour
+    if (activeColours.Count == 0) {
+      return outlineColor;
+    }
+
+    var t = Time.time * colourSpeed + phase;
+    var index = Mathf.FloorToInt(t) % activeColours.Count;
+    var next = (index + 1) % activeColours.Count;
+    var blend = Mathf.SmoothStep(0f, 1f, t - Mathf.Floor(t));
+
+    var colour = Color.Lerp(activeColours[index], activeColours[next], blend);
+    colour.r *= colourIntensity;
+    colour.g *= colourIntensity;
+    colour.b *= colourIntensity;
+    colour.a = outlineColor.a;
+    return colour;
+  }
+
+  // Outline colour after effects (colour cycle, shimmer) are applied.
+  Color CurrentColor() {
+    var colour = cycleColour ? CycleColour() : outlineColor;
+
+    if (shimmer) {
+      // Smooth random brightness wobble around 1.
+      var noise = Mathf.PerlinNoise(phase, Time.time * shimmerSpeed);
+      var brightness = 1f + shimmerAmount * (noise * 2f - 1f);
+      colour.r *= brightness;
+      colour.g *= brightness;
+      colour.b *= brightness;
+    }
+
+    return colour;
+  }
+
+  // Outline width after the pulse effect is applied.
+  float CurrentWidth() {
+    if (!pulseWidth) {
+      return outlineWidth;
+    }
+
+    var t = (Mathf.Sin((Time.time + phase) * pulseSpeed) + 1f) * 0.5f;
+    return Mathf.Lerp(pulseMinWidth, pulseMaxWidth, t);
+  }
+
   void UpdateMaterialProperties() {
+    var colour = CurrentColor();
+    var width = CurrentWidth();
 
     // Apply properties according to mode
-    outlineFillMaterial.SetColor("_OutlineColor", outlineColor);
+    outlineFillMaterial.SetColor("_OutlineColor", colour);
 
     switch (outlineMode) {
       case Mode.OutlineAll:
         outlineMaskMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
         outlineFillMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
-        outlineFillMaterial.SetFloat("_OutlineWidth", outlineWidth);
+        outlineFillMaterial.SetFloat("_OutlineWidth", width);
         break;
 
       case Mode.OutlineVisible:
         outlineMaskMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
         outlineFillMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
-        outlineFillMaterial.SetFloat("_OutlineWidth", outlineWidth);
+        outlineFillMaterial.SetFloat("_OutlineWidth", width);
         break;
 
       case Mode.OutlineHidden:
         outlineMaskMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
         outlineFillMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Greater);
-        outlineFillMaterial.SetFloat("_OutlineWidth", outlineWidth);
+        outlineFillMaterial.SetFloat("_OutlineWidth", width);
         break;
 
       case Mode.OutlineAndSilhouette:
         outlineMaskMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
         outlineFillMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
-        outlineFillMaterial.SetFloat("_OutlineWidth", outlineWidth);
+        outlineFillMaterial.SetFloat("_OutlineWidth", width);
         break;
 
       case Mode.SilhouetteOnly:
