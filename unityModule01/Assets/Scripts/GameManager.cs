@@ -48,7 +48,7 @@ public class GameManager : MonoBehaviour
         };
 
         startingPlayerName = "Thomas";
-        key1PlayerName = "Clair";
+        key1PlayerName = "Claire";
         key2PlayerName = "Thomas";
         key3PlayerName = "John";
     }
@@ -229,7 +229,7 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        var controller = slot.controller ?? ResolvePlayer(slot.playerName);
+        var controller = slot.controller != null ? slot.controller : ResolvePlayer(slot.playerName);
 
         if (controller == null)
         {
